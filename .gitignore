@@ -1,0 +1,22 @@
+# Generated identities and configuration (compose contains private keys)
+/private/
+/public/
+/registry/
+/compose.json
+/Caddyfile
+/wizard/
+/.upstream/
+/.venv/
+/evidence/
+/.prepared-commit
+**/__pycache__/
+*.pyc
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.zip
+*.tar
+

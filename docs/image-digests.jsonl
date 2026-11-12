@@ -1,0 +1,6 @@
+["caddy@sha256:226d1f059b75399fe19182893c7184591c07b97afc8dfcf44eeb80c9a77a530f"]
+["memgraph/memgraph@sha256:50c64e0446d79b82999de87715dfd5d2abc35f8c8545d6f4cdf28948f2e17d5a"]
+["registry.gitlab.com/gaia-x/lab/compliance/gx-registry@sha256:eafda68d9c39e9957f033b36e8532ea0eb525f7789a59605b5fd1d243f15d00d"]
+["registry.gitlab.com/gaia-x/lab/compliance/gx-compliance@sha256:63d1edcca8acc60b3e8df89fd5fa9a59468afb8342771c629bde26ca0e4581b8"]
+["registry.gitlab.com/gaia-x/lab/compliance/gaia-x-notary-registrationnumber@sha256:f0ad1d6bc1b5dd66909252df346534cce1d15e16a724aeb9a9fc3fb536fc9e08"]
+["node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"]
