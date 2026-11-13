@@ -108,7 +108,7 @@ Pythonは、初期化と結果確認のスクリプトに使います。参加�
 WSLまたはLinuxのターミナルで実行します。
 
 ```sh
-git clone https://github.com/takuma-8trees/gaia-x-loire-hands-on.git
+git clone --branch v0.1.0 https://github.com/takuma-8trees/gaia-x-loire-hands-on.git
 cd gaia-x-loire-hands-on
 sh setup.sh
 ```
