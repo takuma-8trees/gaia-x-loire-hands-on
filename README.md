@@ -1,78 +1,146 @@
-# Loire + Wizard ローカル検証ラボ
+# Gaia-X LoireをWizardで触るハンズオン
 
-2026-11-13、Windows / WSL Ubuntu 24.04 / aarch64 / Docker 28.4.0で検証。
-目的は、Wizardで入力・ブラウザ署名し、Notaryの登録番号VCを添えてLoireに送り、Compliance Credentialを取得すること。公式認証を取得する構成ではない。
+公式Wizardをローカル向けに調整し、登録番号VCの取得 → ブラウザ署名 → Loire検証 → Compliance Credentialの取得を体験するラボです。公式GXDCHによる認証を取得する環境ではありません。
 
-## 検証済み構成
+![Wizardでの取得結果](docs/images/wizard-success.png)
 
-```mermaid
-flowchart LR
-  B[ブラウザ: Wizard入力・参加者署名] --> G[Caddy]
-  G --> W[Wizard v2.3.0]
-  W --> N[Notary v2.11.0]
-  N --> E[外部GLEIF: LEI照会]
-  G --> C[Loire gx-compliance v2.16.0]
-  C --> R[Registry v2.14.0]
-  C --> M[Memgraph 3.9.0]
-  C --> G
-  R --> T[ラボCA・信頼済みNotaryリスト]
-  G --> D[静的DID・証明書]
-```
+## 前提
 
-6コンテナ。Pythonは初期化と検証に使用し、Issuerサービスとしては動かさない。Meta-RegistryとDispatcherは含めない。DID・証明書はこの署名検証経路では必要なので初期化する。
+- Linux、またはWindowsのWSL。実測はUbuntu 24.04 / ARM64 / Docker 28.4.0。
+- Docker EngineとCompose v2、Git、Python 3.12、curl。
+- Pythonのcryptography。Ubuntuでは `sudo apt-get install python3-cryptography`。未導入ならpython3-venvを用意するとsetupが専用venvに41.0.7を導入します。
+- GitLab・コンテナレジストリ・npm・GLEIF・w3idへ接続できること。
+- localhostの18443、18444番ポートが空いていること。
 
-Wizardは公式v2.3.0（commit `3553545a2140658f9dc5129ce0025fff7b9dd119`）を基に、`prepare-wizard.py`でローカル接続先、DID解決、初期値、使い捨て鍵読み込み、ラボ表示を追加。Notary proxyのimportを独立させ、未使用のサーバー鍵生成機能の初期化を避けた。ブラウザ署名の実装は変更していない。WizardのLICENSEはEPL-2.0。
+Windowsでは以下のコマンドをWSLターミナルで実行してください。検証中はターミナルを開いておきます。AMD64での一連の実行は未確認です。
 
-## 起動
-
-WSL内でこのディレクトリへ移動する。Docker、Git、Python 3、`cryptography`が必要（検証時41.0.7）。初回のWizardソース取得は次のとおり。
+## 1. 取得と準備
 
 ```sh
-git clone --branch v2.3.0 --depth 1 https://gitlab.com/gaia-x/lab/wizards/compliance-wizard.git wizard
-git -C wizard rev-parse HEAD
-python3 prepare-wizard.py
-python3 init.py
+git clone https://github.com/takuma-8trees/gaia-x-loire-hands-on.git
+cd gaia-x-loire-hands-on
+sh setup.sh
+```
+
+setupが固定コミットの公式ソースを取得し、Wizardのローカル向け調整、試験用鍵・証明書・DID、Registry設定、compose.jsonを生成します。ソースを手で編集する必要はありません。生成鍵は再実行でも保持します（有効期間30日）。
+
+## 2. 起動
+
+```sh
 docker compose -f compose.json up -d
 docker compose -f compose.json logs -f --tail 20 wizard
 ```
 
-すでにwizardディレクトリがある場合、cloneは不要。Next.jsのreadyを待ち、Windowsブラウザで http://localhost:18444/ を開く。初回はnpm ciが実行される。WSLが停止するとサービスも停止するため、検証中はWSLターミナルを開いておく。Windows共有フォルダ上のソース更新を検出しない場合はwizardだけを再起動する。
+初回はnpm依存の導入と画面のコンパイルが走ります。`ready - started server`が出たら、ブラウザで [Wizard](http://localhost:18444/) を開いてください。`Ctrl+C`はログ追従だけを終了します。
 
-公開ポートはloopback限定。内部TLSは生成したCAで検証し、Windowsへルート証明書をインストールしない。ブラウザはlocalhostのHTTP経由。生成されるprivate/とcompose.jsonにはテスト秘密鍵を含むためGitには入れない。鍵の有効期間は30日。実運用の鍵を入力しない。
+## 3. Wizardを操作する
 
-## 実際に通した画面操作
+1. **Start**。自前鍵モードは初期状態で選択済みです。
+2. **Legal Person**に以下を入力し、Next。
 
-1. Start。自前鍵モードを選択した状態で進む。
-2. Legal Person: 法人名 `OVH (local integration test)`、leiCode `9695007586GCAKPYJ703`、LRN VC ID `https://gx.localhost/participant/lrn-ui.json`、本店・登記所在地ともFR。これは公開LEIを使ったラボ試験であり、その法人の代理として公式申請するものではない。
-3. ラボ内のTerms & Conditions試験チェックを入れる。
-4. Identity: 自動入力されたparticipantのDID、#key-1、3つのVC IDを使用する。
-5. Private key: `Load generated LAB key (test only)` → Next。
-6. Sign → Next。参加者のLegalPersonとIssuer（T&C）の2つをブラウザ署名する。
-7. 3つのVCを選択した状態でSubmit。`LOCAL LAB: Loire`のCompliance Credentialが表示される。
-8. Download all credentialsでZIPを保存する。ZIPは4つのVCを含む（VPは別のDownload credentialで取得可能）。
+   | 項目 | 入力値 |
+   |---|---|
+   | Legal name | `OVH (local integration test)` |
+   | 登録番号種別 | `leiCode` |
+   | 登録番号 | `9695007586GCAKPYJ703` |
+   | LRN VC ID | `https://gx.localhost/participant/lrn-ui.json` |
+   | Headquarter / Legal address | 両方 `FR — France` |
 
-## 成果と確認
+   公開LEIを使うラボ試験です。OVHの代理として公式環境へ申請するものではありません。Notaryが外部GLEIFに照会してVCを発行します。
+3. **Terms & Conditions**で、ラボ内の試験チェックを入れてNext。画面上部にLOCAL LAB表示があることを確認してください。
+4. **Identity**はDID・Verification Method・VC IDの初期値を使いNext。
+5. **Private key**で `Load generated LAB key (test only)` → Next。自分の実運用鍵を入力する必要はありません。
+6. **Sign**でSign → Next。LegalPersonとIssuer（T&C）のVCをブラウザで署名します。
+7. **Compliance Check**で3つのVCを選択した状態のままSubmit。
+8. `LOCAL LAB: Loire`のCompliance Credentialが表示されたら、**Download all credentials**でZIPを保存します。4つのVCが含まれます。VPは画面内の個別ダウンロードから取得できます。
 
-`evidence/wizard-success.png`に画面、`evidence/wizard-credentials.zip`にUIから取得した4つのJWT、`evidence/wizard-signatures.json`に署名検証結果を保存。
-ZIPを`evidence/wizard-download/`へ展開して `python3 verify-download.py` を実行すると、それぞれのPS256署名とissuerを確認できる。
+Identityに入力するURLはVCの識別子です。今回の手動指定URLへVC本体が自動公開されるわけではありません。
 
-| 成果 | 発行・署名者 | 実測 |
-|---|---|---|
-| LegalPerson | ブラウザのparticipant鍵 | 署名検証成功 |
-| Issuer（T&C） | ブラウザのparticipant鍵 | 署名検証成功 |
-| LeiCode | Notary | 署名検証成功 |
-| ParticipantComplianceCredential | Loire | 署名・ID・型検証成功 |
+## 4. 結果を確かめる
 
-返却値はengineVersion `2.16.0`、rulesVersion `CD4.0.0`、labelLevel `SC`。Loireの呼称だけから特定の年次仕様への適合を推定しない。
+ZIPをこのリポジトリの `evidence/wizard-download/` に展開して実行します。
 
-API試験では正常201、署名改ざん400、legalAddress欠落400、未信頼CA400を確認（`evidence/results.json`）。`probe.py --notary`は兄弟ディレクトリ`gaia-x-loire-review`の公式fixtureを使用する。再取得する場合は https://gitlab.com/gaia-x/lab/compliance/gx-compliance.git をcloneしcommit `1574cd8d503f0b7046690850fe36d1c672a94e04`に固定する。probeはデプロイするサービスではない。
+```sh
+.venv/bin/python verify-download.py
+```
 
-## 記事化に残す制約
+4つすべてに `PS256 verified` と出れば、今回生成した公開鍵に対応する署名と発行者の一致を確認できています。Compliance Credentialの型とIDも確認します。これは公式の適合認証を追加で行うツールではありません。
 
-- `production=true`でLoireを動かし、署名やNotary信頼確認を無効化していない。
-- Registryには独自ラボCAとNotaryを登録。静的な試験用信頼リストを使い、IPFS取得や公式署名付き信頼リストの検証はこのラボの対象外。試験証明書のEV policy OIDは実際のEV認証を意味しない。
-- GLEIF照会、w3idのdevelopment ontology/SHACL取得は外部通信。完全オフラインではなく、developmentの将来変更の影響もある。記事公開前にschema固定方法を整える。
-- イメージタグはinit.pyに記載。実測digestは`evidence/image-digests.jsonl`。配布版はこれらの固定と、依存fixtureの同梱方法を整理する。
-- 現環境での画面一貫検証は完了。新規cloneだけからの再現試験・GitHub公開は未実施。
+| ファイル | 署名者 |
+|---|---|
+| LegalPerson.jwt | participant（ブラウザ） |
+| Issuer.jwt | participant（ブラウザ） |
+| LegalRegistrationNumber.jwt | Notary |
+| Compliance Verifiable Credential.jwt | Loire |
 
-停止は `docker compose -f compose.json stop`。既存の他プロジェクトは操作しない。
+任意のAPI確認（画面操作の代替テスト）:
+
+```sh
+.venv/bin/python probe.py --notary
+```
+
+正常201、署名改ざん400、legalAddress欠落400、未信頼CA400が期待値です。結果はevidence/に保存します。
+
+## 5. 停止・再開
+
+```sh
+docker compose -f compose.json stop
+docker compose -f compose.json start
+```
+
+コンテナを削除する場合は `docker compose -f compose.json down`。鍵と取得ソースはディレクトリに残ります。他のプロジェクトをまとめて削除する操作は不要です。
+
+## 構成と版
+
+```mermaid
+flowchart LR
+  B[ブラウザ: Wizard入力・参加者署名] --> G[Caddy]
+  G --> W[Wizard]
+  W --> N[Notary]
+  N --> E[外部GLEIF]
+  G --> C[Loire Compliance]
+  C --> R[Registry]
+  C --> M[Memgraph]
+  C --> G
+  G --> D[静的DID・証明書]
+  R --> T[ラボ用信頼リスト]
+```
+
+6コンテナです。Pythonは初期化とテストにだけ使用します。Meta-RegistryとDispatcherは含めません。ブラウザはlocalhostのHTTP、内部DID解決等は生成CAを信頼したTLSで通信します。公開ポートはloopback限定です。
+
+| 対象 | 固定版 |
+|---|---|
+| Wizard | v2.3.0 / `3553545a2140658f9dc5129ce0025fff7b9dd119` |
+| gx-compliance | v2.16.0 |
+| Registry | v2.14.0 |
+| Notary | v2.11.0 |
+| Memgraph | 3.9.0 |
+| Caddy / Node | 2.8 / 22-alpine（取得時digest固定） |
+
+[イメージdigest](docs/image-digests.jsonl)を使ってComposeを生成します。npm依存は公式package-lock.jsonを使います。probe用公式fixtureもsetupが固定コミットから取得します。
+
+## ラボ向けの調整
+
+`prepare-wizard.py`が接続先、Clearing House候補、DID解決先、入力初期値、テスト鍵読み込みボタン、ラボ表示を調整します。また、Notary proxyが不要な鍵生成providerを初期化しないようimportを分離します。公式のブラウザ署名処理とLoire本体の検証処理は変更していません。想定したソースに一致しない場合、パッチはエラーで停止します。
+
+`init.py`はテストCA・鍵・DIDを生成します。Loireはproduction=true。RegistryにラボCAとラボNotaryを登録しており、署名・証明書・Notary信頼確認を無効化していません。ただし静的な試験用信頼リストを使うため、IPFS配布や公式署名付き信頼リストの検証は対象外です。試験証明書のEV policy OIDは実際のEV認証を意味しません。
+
+**秘密鍵、鍵を含むcompose.json、公式ソース取得先、ダウンロードしたVC等は.gitignoreで除外します。** 信頼設定・鍵を共有する運用や、本番への転用は想定していません。
+
+## 外部依存とトラブル対応
+
+- NotaryのLEI照会はGLEIFへ接続します。外部APIの障害・制限時は発行できません。
+- ontology/SHACLはw3idのdevelopment参照が残ります。完全オフラインでも、全依存が不変の構成でもありません。イメージ固定だけで将来の同一結果を保証するものではありません。
+- RegistryのIPFS接続エラーはこの静的ラボ設定では発生します。信頼リストが読めるかはprobeで確かめてください。
+- 起動直後の502は、まずWizardのreadyを待ってから再度開いてください。UIは502をrate limitと表示する場合があります。
+- ソース変更がWSL共有フォルダ越しに検出されない場合: `docker compose -f compose.json restart wizard`。
+- ポート競合時はsetup前に `export GAIA_HTTP_PORT=18544 GAIA_HTTPS_PORT=18543 GAIA_LAB_PROJECT=gaiax-loire-other` を設定。probeにも同じ環境変数を引き継ぎ、UIは指定したHTTPポートで開きます。
+
+## 出典・検証記録
+
+- [公式Wizardソース（固定コミット）](https://gitlab.com/gaia-x/lab/wizards/compliance-wizard/-/tree/3553545a2140658f9dc5129ce0025fff7b9dd119): EPL-2.0。取得先のLICENSEを維持します。
+- [公式Loire構成説明](https://gitlab.com/gaia-x/lab/gxdch/-/blob/main/README-loire.md)
+- [実測結果と制約](docs/verification.md)
+- [記事のたたき](docs/article-draft.md)
+
+公式ソースは本リポジトリへ転載せず、setup時に取得します。各取得物・イメージのライセンスはそれぞれの配布元に従います。
