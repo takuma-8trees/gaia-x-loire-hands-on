@@ -1,6 +1,8 @@
 # Gaia-X LoireをWizardで触るハンズオン
 
-公式Wizardをローカル向けに調整し、登録番号VCの取得 → ブラウザ署名 → Loire検証 → Compliance Credentialの取得を体験するラボです。公式GXDCHによる認証を取得する環境ではありません。
+> **検証状況（2026-11-27）**：LEI照会モックへの切り替えは実装済みで、モック単体テストは成功しています。WSLの応答不良により、切り替え後のNotary・Compliance・Wizardの通し検証は未完了です。既存の成功画面と2026-11-13の検証結果は切り替え前のものです。この変更のリリースタグは未発行です。
+
+公式Wizardをローカル向けに調整し、登録番号VCの取得 → ブラウザ署名 → Loire検証 → Compliance Credentialの取得を体験するラボです。公式GXDCHによる認証を取得する環境ではありません。登録番号照会だけをGLEIF互換のローカルモックに置き換え、NotaryのVC発行・署名とComplianceの検証は公式実装で行います。
 
 ![Wizardでの取得結果](docs/images/wizard-success.png)
 
@@ -9,7 +11,7 @@
 - Linux、またはWindowsのWSL。実測はUbuntu 24.04 / ARM64 / Docker 28.4.0。
 - Docker EngineとCompose v2、Git、Python 3.12、curl。
 - Pythonのcryptography。Ubuntuでは `sudo apt-get install python3-cryptography`。未導入ならpython3-venvを用意するとsetupが専用venvに41.0.7を導入します。
-- GitLab・コンテナレジストリ・npm・GLEIF・w3idへ接続できること。
+- GitLab・コンテナレジストリ・npm・w3idへ接続できること。
 - localhostの18443、18444番ポートが空いていること。
 
 Windowsでは以下のコマンドをWSLターミナルで実行してください。検証中はターミナルを開いておきます。AMD64での一連の実行は未確認です。
@@ -40,13 +42,13 @@ docker compose -f compose.json logs -f --tail 20 wizard
 
    | 項目 | 入力値 |
    |---|---|
-   | Legal name | `OVH (local integration test)` |
+   | Legal name | `Example Lab Organization (fictional)` |
    | 登録番号種別 | `leiCode` |
-   | 登録番号 | `9695007586GCAKPYJ703` |
+   | 登録番号 | `00000000000000000000` |
    | LRN VC ID | `https://gx.localhost/participant/lrn-ui.json` |
    | Headquarter / Legal address | 両方 `FR — France` |
 
-   公開LEIを使うラボ試験です。OVHの代理として公式環境へ申請するものではありません。Notaryが外部GLEIFに照会してVCを発行します。
+   架空組織とテスト専用番号（ゼロ20桁）を使います。この番号は実際に発行されたLEIではありません。NotaryはローカルのLEI照会モックに問い合わせ、実際に署名付きVCを発行します。
 3. **Terms & Conditions**で、ラボ内の試験チェックを入れてNext。画面上部にLOCAL LAB表示があることを確認してください。
 4. **Identity**はDID・Verification Method・VC IDの初期値を使いNext。
 5. **Private key**で `Load generated LAB key (test only)` → Next。自分の実運用鍵を入力する必要はありません。
@@ -97,7 +99,7 @@ flowchart LR
   B[ブラウザ: Wizard入力・参加者署名] --> G[Caddy]
   G --> W[Wizard]
   W --> N[Notary]
-  N --> E[外部GLEIF]
+  N --> E[ローカルLEI照会モック]
   G --> C[Loire Compliance]
   C --> R[Registry]
   C --> M[Memgraph]
@@ -106,7 +108,7 @@ flowchart LR
   R --> T[ラボ用信頼リスト]
 ```
 
-6コンテナです。Pythonは初期化とテストにだけ使用します。Meta-RegistryとDispatcherは含めません。ブラウザはlocalhostのHTTP、内部DID解決等は生成CAを信頼したTLSで通信します。公開ポートはloopback限定です。
+7コンテナです。追加のlei-mockは固定済みNodeイメージで実行します。Pythonは初期化とテストにだけ使用します。Meta-RegistryとDispatcherは含めません。ブラウザはlocalhostのHTTP、内部DID解決等は生成CAを信頼したTLSで通信します。公開ポートはloopback限定です。
 
 | 対象 | 固定版 |
 |---|---|
@@ -129,7 +131,7 @@ flowchart LR
 
 ## 外部依存とトラブル対応
 
-- NotaryのLEI照会はGLEIFへ接続します。外部APIの障害・制限時は発行できません。
+- NotaryのLEI照会先はローカルのlei-mockです。モックは外部へ通信できない内部ネットワーク上で、指定のテスト番号だけに200、その他の番号に404を返します。GLEIFへのフォールバックはありません。VAT ID・EORI等はこのラボの対象外です。
 - ontology/SHACLはw3idのdevelopment参照が残ります。完全オフラインでも、全依存が不変の構成でもありません。イメージ固定だけで将来の同一結果を保証するものではありません。
 - RegistryのIPFS接続エラーはこの静的ラボ設定では発生します。信頼リストが読めるかはprobeで確かめてください。
 - 起動直後の502は、まずWizardのreadyを待ってから再度開いてください。UIは502をrate limitと表示する場合があります。

@@ -45,16 +45,26 @@ def main():
     vcs=json.loads(source.read_text())['verifiableCredential']
     text=json.dumps(vcs).replace('https://gaia-x.eu/','https://gx.localhost/participant/').replace('did:web:gaia-x.eu','did:web:gx.localhost:participant').replace('did:web:registration.lab.gaia-x.eu:v1','did:web:gx.localhost:notary')
     vcs=json.loads(text)
+    vcs[0]['credentialSubject']['schema:name']='Example Lab Organization (fictional)'
+    for field in ['gx:headquartersAddress','gx:legalAddress']:
+        vcs[0]['credentialSubject'][field]['gx:countryCode']='FR'
     now=dt.datetime.now(dt.timezone.utc)
     for vc in vcs:
         vc['validFrom']=(now-dt.timedelta(minutes=1)).isoformat()
         vc['validUntil']=(now+dt.timedelta(days=1)).isoformat()
     token=None
-    if '--notary' in sys.argv:
-        status,token=request('/notary/registration-numbers/lei-code/9695007586GCAKPYJ703?'+urlencode({'vcId':'https://gx.localhost/participant/lrn.json','subjectId':'https://gx.localhost/participant/lrn.json#cs'}),name='notary-live')
-        if status!=200: return 1
-        vcs[1]=decode(token)
-        (ROOT/'evidence/notary-decoded.json').write_text(json.dumps(vcs[1],indent=2))
+    unknown_status,_=request('/notary/registration-numbers/lei-code/11111111111111111111?'+urlencode({'vcId':'https://gx.localhost/participant/rejected.json','subjectId':'https://gx.localhost/participant/rejected.json#cs'}),name='notary-unknown')
+    assert unknown_status==400, 'Unknown mock identifier must not produce a VC'
+    status,token=request('/notary/registration-numbers/lei-code/00000000000000000000?'+urlencode({'vcId':'https://gx.localhost/participant/lrn.json','subjectId':'https://gx.localhost/participant/lrn.json#cs'}),name='notary-mock')
+    if status!=200: return 1
+    vcs[1]=decode(token)
+    assert vcs[1]['credentialSubject']['schema:leiCode']=='00000000000000000000'
+    assert vcs[1]['evidence']['gx:evidenceURL'].startswith('http://lei-mock:8080/')
+    a,b,c=token.split('.')
+    x509.load_pem_x509_certificate((ROOT/'private/notary.crt').read_bytes()).public_key().verify(
+        base64.urlsafe_b64decode(c+'==='),(a+'.'+b).encode(),
+        padding.PSS(mgf=padding.MGF1(hashes.SHA256()),salt_length=32),hashes.SHA256())
+    (ROOT/'evidence/notary-decoded.json').write_text(json.dumps(vcs[1],indent=2))
     endpoint='/compliance/api/credential-offers/standard-compliance?'+urlencode({'vcid':'https://gx.localhost/participant/compliance.json'})
     signed=vp(vcs,notary_jwt=token)
     status,result=request(endpoint,signed,'application/vp+jwt','valid')
@@ -82,7 +92,7 @@ def main():
     for name,token2 in variants.items():
         code,body=request(endpoint,token2,'application/vp+jwt',name)
         result_rows.append({'case':name,'status':code,'body':body})
-        if code<400: return 1
+        if code!=400: return 1
     (ROOT/'evidence/results.json').write_text(json.dumps(result_rows,indent=2))
     return 0
 

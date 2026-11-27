@@ -1,185 +1,335 @@
-# Gaia-Xを触ってみる ― LoireとWizardでCredentialの発行・検証を体験する
+> **編集メモ（2026-11-27）**：LEI照会モック版の通し検証は未完了です。以下は記事案であり、掲載した成功画面は変更前のv0.1.0のものです。公開前に再検証・画面差し替え・参照コミットの固定が必要です。
 
-> 記事のたたき。ローカルラボでの実測をもとにした原稿です。
+# GXDCHでデータスペースの信頼を支える仕組みを体験してみよう
 
-## 1. はじめに
+## 1. 執筆の背景
 
-データスペース関連のソフトウェアを実際に動かして紹介するシリーズ。今回はGaia-Xのコンポーネントを使って、参加者の情報を入力し、署名し、検証結果を受け取るところまで試してみます。
+約1年半前、私は「[僕らの仕事を楽にするかもしれないデータスペースという技術](https://zenn.dev/nttdata_tech/articles/268a88d2f75527)」というブログを書き、多くの方に読んでいただきました。
 
-Gaia-Xを調べると、GXDCH、Credential、Notary、Registryなど、いろいろな名前が出てきます。説明を読むだけでは、それぞれがどこで登場するのか、少しつかみにくいと感じました。そこで今回は、ブラウザーから操作できるWizardを入口にして、一連の処理を手元で動かしてみます。
+当時は、データスペースという言葉自体がまだあまり知られていませんでしたが、最近は状況が変わってきて、「データスペースで実務の課題を解きたい」と考える方も増えてきたように感じます。
 
-最初に扱うのはLoireの構成です。Docker Composeで必要なサービスを起動し、WizardからCompliance Credentialを取得します。手順で使う資材は[GitHub](https://github.com/takuma-8trees/gaia-x-loire-hands-on)に置きました。
+そのため、「データスペースはなんとなく知っていて、触ったことがなくよく分からない」方を対象に、これまで私が貯めてきた知見をブログシリーズという形で残したいと思います。
 
-今回は独自の試験用証明書と信頼設定を使うローカルラボです。公式GXDCHから認証を取得する手続きとは区別して読んでください。
+第2回の今回は、組織情報などをルールに照らして検証し、その結果を返す **Gaia-X Digital Clearing House（以下、GXDCH）** を取り上げます。
 
 ## 2. この記事の想定読者
 
-- データスペースの概要を知っていて、Gaia-Xのソフトウェアを触ってみたい方
-- GXDCHが何を検証し、どのような結果を返すのか確かめたい方
-- Docker Composeとブラウザーを使ってハンズオンを進められる方
+- ITの基礎的素養があり、データスペースのことをなんとなく知っているが、触ったことはない方
+- 様々な分野でデータマネジメント・データ利活用を検討している方
+- データスペースの中でも、信頼に関心がある方
 
-データスペースそのものの説明は、以前の記事「[僕らの仕事を楽にするかもしれないデータスペースという技術](https://zenn.dev/nttdata_tech/articles/268a88d2f75527)」をご覧ください。この記事では、GXDCHとの関係に絞って紹介します。
+:::details Appendix：データスペースを知るための参考資料
+データスペースについてあまりご存じでない方は、以下の参考資料をご覧ください。
 
-## 3. GXDCHとデータスペースの関係
+- [僕らの仕事を楽にするかもしれない「データスペース」という技術](https://zenn.dev/nttdata_tech/articles/268a88d2f75527)
+- [データスペース - NTT DATA](https://www.nttdata.com/jp/ja/services/dataspace/)
+- [データスペース社会実装への挑戦 - 東京大学とNTT DATAの研究・実証・教育活動](https://www.nttdata.com/jp/ja/trends/data-insight/2026/0205/)
+- [企業間データ連携基盤に関するホワイトペーパー（2025年度版）を公開](https://www.nttdata.com/global/ja/news/topics/2025/093001/)
+:::
 
-組織をまたいでデータをやり取りするとき、通信の仕組みに加えて、相手がどのような組織なのか、どのような情報を表明しているのかを確かめる仕組みが必要になります。
+## 3. この記事のゴール
 
-Gaia-X Digital Clearing House（GXDCH）は、Gaia-Xのルールに対する適合性の検証を提供する仕組みです。Gaia-Xが定める検証コンポーネントを実行するノードとして、参加者やサービスの情報を検証します。[Gaia-XのGXDCH説明](https://gaia-x.eu/services-deliverables/digital-clearing-house/)
+- データスペースにおいて、なぜ信頼が必要なのかを理解する
+- GXDCHが、信頼を判断するための情報をどのように検証するのかを理解する
+- 自身の端末に、GXDCHのコンポーネントを使ったローカル環境（以下、ハンズオン環境）を構築する
+- ハンズオン環境で、参加者情報の提出・検証・結果取得の一連の流れを体験する
 
-データ交換を行うコネクタと組み合わせて考えると、今回は「交換の相手について、検証可能な情報を用意する」側の処理を触ることになります。今回取得するCredentialだけで、データ転送や個々のデータスペースへの参加手続きまで完了するわけではありません。
+今回は基本的な流れの理解を目的に、GXDCHのLoire世代の構成を使用します。
 
-## 4. 今回使うLoireとWizard
+## 4. 背景：データスペースにおける信頼の重要性とGXDCHの役割
 
-今回はLoire向けのCompliance、Registry、Notaryを使います。DanubeのMeta-RegistryやDispatcherは扱わず、参加者情報を検証する経路に絞ります。[公式のLoire構成説明](https://gitlab.com/gaia-x/lab/gxdch/-/blob/main/README-loire.md)
+### 4.1 なぜデータ連携に信頼が必要なのか
 
-操作には、Gaia-Xが公開しているParticipant Credential Wizardを使います。組織情報の入力、署名、Complianceへの提出を段階的に進められるUIです。APIのパラメーターを一つずつ組み立てる前に、全体の流れを把握できます。[公式Wizard](https://wizard.lab.gaia-x.eu/development)
+一口に「データ連携」と言っても、連携する主体同士の関係性は様々です。データスペースでは、組織や分野、利害関係も異なる相手とのデータ連携を扱います。
 
-ハンズオン資材では、Wizard v2.3.0の接続先をローカル環境に合わせ、試験用DIDなどの初期値とテスト鍵の読み込みボタンを追加しました。この準備はスクリプトが行います。読者がWizardのソースを修正する作業はありません。ブラウザーでの署名処理とLoire本体の検証処理は、公式実装を使っています。
+こうした関係では、技術的に接続できることに加えて、「データをやり取りする相手として信頼してよいか」を判断する必要があります。その判断が難しければ、自身のデータが意図と異なる用途で利用されるのではないかという懸念から、共有をためらってしまうことにつながります。
 
-## 5. Credentialが発行・検証される流れ
+### 4.2 Gaia-XおよびGXDCHの役割
 
-ここで出てくるVerifiable Credential（VC）は、発行者の署名を検証できる情報です。複数のVCを検証先へ提出するためにまとめたものを、Verifiable Presentation（VP）と呼びます。
+Gaia-X AISBL（以下、Gaia-X）は、データスペースの参加者や、それらが提供するサービス・データが守るべきルール・基準と、その適合性を確認する仕組みである「Gaia-X Framework」を定める団体です。
 
-今回の操作では、次の順で処理が進みます。
+GXDCHは、Gaia-X Frameworkへの適合性を検証するサービスを提供する仕組みです。
+表1は、GXDCHにおける適合性検証の大まかな手順を示します。
 
-1. Wizardに組織名、登録番号、所在地を入力します。
-2. Notaryが登録番号を照会し、登録番号のVCを発行します。
-3. 組織情報とTerms & Conditionsに関するVCを、参加者の鍵でブラウザー内で署名します。
-4. これらをVPとしてLoireのComplianceへ送ります。
-5. Complianceが署名、信頼設定、必要な項目などを検証し、結果をCompliance Credentialとして返します。
+
+| 手順 | 実行する主体 | やること |
+| --- | --- | --- |
+| 1 | 参加者 | 検証に必要な情報を作成・収集する |
+| 2 | 参加者 | 作成・収集した情報をGXDCHに提出する |
+| 3 | GXDCH | 参加者から提出された情報を検証し、合格すると結果を示すクレデンシャルを参加者に発行する |
+
+表1：GXDCHによる適合性検証の手順
+
+表1の手順を通して、参加者は検証に合格した証跡をクレデンシャルとして保持することができます。他の参加者と信頼関係を確認する際は、そのクレデンシャルを確認し合うことが、判断材料の一つとなります。
+![データスペースにおけるGXDCHの大まかな役割](https://static.zenn.studio/user-upload/0d9973eba77d-20261126.png)
+
+図1：データスペースにおけるGXDCHの大まかな役割
+
+:::details Appendix：Gaia-X・GXDCHを詳しく知るための参考資料
+- [Gaia-X公式：Digital Clearing House](https://gaia-x.eu/services-deliverables/digital-clearing-house/)
+- [GXDCH v3についての解説記事](https://zenn.dev/nttdata_tech/articles/fc43fedbed0004)
+:::
+
+## 5. GXDCHの構成と適合性検証の流れ
+
+本章では、まずGXDCHを構成する主なコンポーネントを紹介します。その後、XDCHでの具体的な検証の流れを説明します。
+
+:::message
+本章では、分かりやすさのため、「データスペースに参加する法人」の「Gaia-X Frameworkへの適合性の検証」を取り上げます。GXDCHはこのほかにも、参加者が提供するサービスの検証なども実施することが可能です。
+:::
+
+### 5.1 GXDCHのコンポーネント
+
+GXDCHの中心となるコンポネントは、Compliance Service、Notary、Registryの3つです。それぞれの役割を表2に示します。
+
+| コンポーネント | 役割 |
+| --- | --- |
+| Compliance Service | 提出された情報を検証し、Gaia-X Frameworkへの適合性を判定する |
+| Notary | 法人登録番号などを情報源に照会し、確認結果を示すクレデンシャルを発行する |
+| Registry | 信頼する発行者や証明書に関する情報、検証ルールなどを提供する |
+
+表2：GXDCHを構成する主なコンポーネント
+
+### 5.2 証拠の作成・収集
+
+今回の検証を実施するには、参加者は表3の情報を **Verifiable Credential（以下、VC）** 形式で作成・収集し、そのうえでGXDCHに提出する必要があります。
+
+| 名称 | 内容 | 作成・署名する主体 |
+| --- | --- | --- |
+| Legal Person Credential | 法人名や所在地などの組織情報 | 参加者自身 |
+| Legal Registration Number Credential | 法人登録番号について確認した情報 | Notary |
+| Terms and Conditions Credential | Gaia-Xの利用条件への同意 | 参加者自身 |
+
+表3：今回の法人参加者の検証に必要なVC
+
+このうち、「Legal Person Credential」と「Terms and Conditions Credential」は、参加者が作成します。それに対し、「Legal Registration Number Credential」は、提示された登録番号をNotaryが情報源への照会で確認できたら、Notaryが参加者に対して署名・発行します。
+
+
+> **Appendix: Notaryが用いる法的実在性の根拠**
+> Notaryは、番号の種類に応じて以下の情報源に照会します。今回のラボでは、このうちLEIの照会先だけをモックに置き換えます。
+>
+> | IDの種類 | 何を識別する番号か | 照会先 |
+> |---|---|---|
+> | **LEIコード** | 法人などの取引主体 | **GLEIF**の法人情報API |
+> | **VAT ID** | 付加価値税の登録事業者 | 欧州委員会の**VIES** |
+> | **EORI番号** | EUの通関手続きに関わる事業者 | 欧州委員会の**EORI検証サービス** |
+
+
+### 5.3 適合性の検証と結果の発行
+
+参加者は、5.2で作成・収集したVCを **Verifiable Presentation（以下、VP）** にまとめて署名し、Compliance Serviceへ提出します。
+
+Compliance ServiceはRegistryの情報などを参照しながら、主に次の内容を確認します。
+
+- VP・VCの署名が正しいこと
+- 署名に使われた証明書が失効していないこと
+- Notaryをはじめとする発行者が、信頼ある発行者としてRegistryに登録されていること
+- VP・VCのデータの構造が条件を満たすこと
+- VP・VCのデータに必須項目があること
+- VC間の整合性など、その他のルールを満たすこと
+
+
+すべての検証に合格すると、Compliance Serviceは検証対象と結果を示す **Compliance Credential** に署名して発行します。参加者が提出したVCとは別に、GXDCHによる検証結果を示すVCが新しく作られます。
 
 ```mermaid
 sequenceDiagram
-  actor U as 操作者
-  participant W as Wizard / ブラウザー
-  participant N as Notary
-  participant C as Loire Compliance
-  participant R as Registry
-  U->>W: 組織情報・登録番号を入力
-  W->>N: 登録番号VCを要求
-  N-->>W: Notary署名付きVC
-  W->>W: 参加者VCとVPを署名
-  W->>C: VPを提出
-  C->>R: 証明書・Notaryの信頼を確認
-  C->>C: 署名・項目・ルールを検証
-  C-->>W: Compliance Credential
+    participant P as 参加者
+    participant N as Notary
+    participant C as Compliance Service
+    participant R as Registry
+    P->>N: 登録番号の確認を依頼
+    N-->>P: 登録番号VCを発行
+    P->>P: 組織情報・同意のVCを作成して署名
+    P->>C: 3種類のVCをVPにまとめて提出
+    C->>R: 信頼情報・検証ルールを参照
+    C->>C: 署名・項目・ルールへの適合を検証
+    C-->>P: Compliance Credentialを発行
 ```
 
-図1：今回体験する発行・検証の流れ。登録番号の外部照会やDID解決の通信は省略しています。
+図2：情報の提出・検証・発行の流れ
 
-DIDは、署名に対応する公開鍵の情報を参照するために使います。今回はdid:web形式のDIDと証明書を初期化時に生成・配置します。秘密鍵やDIDの作成手順を個別に追わなくても、画面操作を進められるようにしました。
+:::details Appendix：DID・VC・VPを詳しく知るための参考資料
+- [VCについてのブログシリーズ](https://zenn.dev/idroit/articles/749dec001436e7)
+- [W3C：Verifiable Credentials Data Model v2.0](https://www.w3.org/TR/vc-data-model-2.0/)
+- [W3C：Decentralized Identifiers（DIDs）v1.0](https://www.w3.org/TR/did-core/)
+:::
 
 ## 6. ハンズオンの構成
 
-今回起動するのは6つのコンテナです。
+今回のハンズオンでは、入力・署名・提出をブラウザーから進められる **Gaia-X Participant Credential Wizard（以下、Wizard）** を使い、5章の処理を体験します。
+
+### 6.1 前提環境
+
+以下のソフトウェアが利用できるLinux環境を用意してください。
+
+| ソフトウェア | 用途 |
+| --- | --- |
+| Docker / Docker Compose v2 | コンテナの起動・管理（`docker compose`コマンドが利用できること） |
+| Git | ハンズオン資材と公式ソースの取得 |
+| Python 3.12 / cryptography | 初期化、鍵・証明書の生成 |
+| curl | HTTP通信を使う確認処理 |
+
+表4：ハンズオンの前提環境
+
+筆者は、ARM64のWindows端末上のWSL Ubuntu 24.04、Docker 28.4.0で動作を確認しています。
+
+ソース・スキーマの取得に外部接続を使うため、インターネット接続が必要です。また、端末の18443・18444番ポートが空いていることを確認してください。
+
+### 6.2 ハンズオン環境の構成
+
+起動するのは表5の7つのコンテナです。Pythonは初期化などのスクリプトに使い、参加者の署名はWizardのブラウザー処理が担当します。
 
 | コンポーネント | 役割 | 検証した版 |
-|---|---|---|
+| --- | --- | --- |
 | Wizard | 入力画面とブラウザー署名の提供 | v2.3.0 |
 | Notary | 登録番号の照会とVC発行 | v2.11.0 |
-| Loire Compliance | 提出情報の検証と結果VC発行 | v2.16.0 |
-| Registry | 信頼する証明書・Notaryの情報を提供 | v2.14.0 |
+| Compliance | 提出情報の検証と結果VC発行 | v2.16.0 |
+| Registry | 信頼情報や検証ルールの提供 | v2.14.0 |
 | Memgraph | Complianceが使用するグラフDB | 3.9.0 |
 | Caddy | 接続先の振り分けとDID・証明書の公開 | 2.8 |
+| LEI照会モック | 架空組織の固定データをGLEIF互換形式で返す | ハンズオン資材に同梱 |
+
+表5：ハンズオンで用いるコンポーネント
 
 ```mermaid
 flowchart LR
-  B[ブラウザー] --> G[Caddy]
-  G --> W[Wizard]
-  W --> N[Notary]
-  N --> E[外部GLEIF]
-  G --> C[Loire Compliance]
-  C --> R[Registry]
-  C --> M[Memgraph]
-  C --> G
-  G --> D[DID・証明書ファイル]
+    B[ブラウザー] --> G[Caddy]
+    G --> W[Wizard]
+    W --> N[Notary]
+    N --> E[ローカルLEI照会モック]
+    G --> C[Compliance]
+    C --> R[Registry]
+    C --> M[Memgraph]
+    C --> G
+    G --> D[DID・証明書ファイル]
 ```
 
-図2：ハンズオンの構成。ブラウザーからはlocalhostのWizardを操作します。
+図3：ハンズオン環境の構成（主な通信経路）
 
-Pythonは、初期化と結果確認のスクリプトに使います。参加者のIssuerサービスとして起動するPythonコンテナはありません。参加者の署名はWizardのブラウザー処理、登録番号の署名はNotary、検証結果の署名はComplianceが担当します。
+:::message
+今回は試験用の鍵と信頼設定を使うローカル環境です。登録番号の照会部分だけをモックに置き換え、NotaryによるVC発行・署名とComplianceによる検証は実際の実装を使います。公式GXDCHによる認証を取得するものではありません。また、検証用スキーマにはdevelopment版への外部参照が残るため、今後の変更により結果が変わる可能性があります。
+:::
 
-実行環境はWindows上のWSL Ubuntu 24.04、ARM64、Docker 28.4.0です。Docker Compose v2、Git、Python 3.12、cryptography、curlを用意してください。前提パッケージの導入方法と細かな設定は[README](../README.md)にまとめています。
+:::details Appendix：今回Loireを使う理由とDanubeとの関係
+今回は、参加者情報の提出・検証・結果発行という基本的な流れに集中するため、Loire世代の構成を使います。
+
+Danubeでは、複数のルール検証を扱う構成の中で、Gaia-X Frameworkへの適合性を検証する役割をLoire Extensionが担います。Meta-RegistryやDispatcherを含む構成は、続編で扱う予定です。
+
+世代間の違いは、[GXDCH v3についての解説記事](https://zenn.dev/nttdata_tech/articles/fc43fedbed0004)をご覧ください。
+:::
 
 ## 7. 実際に動かしてみる
 
-### 7.1 資材を取得し、準備する
+ここからは、参加者として必要なVCを用意し、GXDCHに提出して検証結果を受け取ります。工程を表6に示します。
 
-WSLまたはLinuxのターミナルで実行します。
+| 工程 | やること |
+| --- | --- |
+| ① 環境の起動 | 資材を取得・初期化し、コンテナを起動する |
+| ② 情報の入力と署名 | 登録番号VCを取得し、組織情報と同意のVCを署名する |
+| ③ 提出と結果の確認 | VCを提出し、検証結果と発行者を確認する |
+| ④ 環境の停止 | コンテナを停止する |
 
-```sh
-git clone --branch v0.1.0 https://github.com/takuma-8trees/gaia-x-loire-hands-on.git
+表6：ハンズオンの工程
+
+### 7.1 環境の起動
+
+まず、WSLまたはLinuxのターミナルで次のコマンドを実行します。
+
+```bash
+git clone --branch main https://github.com/takuma-8trees/gaia-x-loire-hands-on.git
 cd gaia-x-loire-hands-on
 sh setup.sh
-```
-
-準備スクリプトが、固定した公式ソースの取得、ローカル向けの調整、テスト用鍵・証明書・DIDの生成を行います。
-
-### 7.2 コンテナを起動する
-
-```sh
 docker compose -f compose.json up -d
 docker compose -f compose.json logs -f --tail 20 wizard
 ```
 
-Wizardのreadyログが出たら、[http://localhost:18444/](http://localhost:18444/)をブラウザーで開きます。最初のアクセスでは画面のコンパイルに少し時間がかかります。
+準備スクリプトが公式ソースの取得、ローカル向けの設定、試験用の鍵・証明書・DIDの生成を行います。初回は依存パッケージの導入に時間がかかります。
 
-### 7.3 組織情報と登録番号を入力する
+ログに`ready - started server`が出たら、ブラウザーで [http://localhost:18444/](http://localhost:18444/) を開きます。最初のアクセスでは画面のコンパイルに少し時間がかかります。
 
-Startを押して、Legal Personの画面に進みます。
+`Ctrl+C`でログの表示を終了しても、コンテナは動き続けます。WSLを利用する場合は、操作中はWSLターミナルを開いておいてください。
 
-| 項目 | 入力値 |
-|---|---|
-| Legal name | `OVH (local integration test)` |
+### 7.2 情報の入力と署名
+
+本工程では、登録番号のVCを取得し、組織情報と同意のVCを作成・署名します。
+
+#### 7.2.1 組織情報の入力と登録番号VCの取得
+
+Wizardの画面上部に **LOCAL LAB** と表示されていることを確認し、**Start**を押します。自前の鍵を使うモードは初期状態で選択されています。
+
+**Legal Person**の画面で表7の値を入力し、**Next**を押してください。
+
+| 項目 | 入力・選択する値 |
+| --- | --- |
+| Legal name | `Example Lab Organization (fictional)` |
 | 登録番号の種類 | `leiCode` |
-| 登録番号 | `9695007586GCAKPYJ703` |
+| 登録番号 | `00000000000000000000` |
 | LRN VC ID | `https://gx.localhost/participant/lrn-ui.json` |
-| Headquarter / Legal address | 両方ともFrance |
+| Headquarter / Legal address | 両方とも`FR — France` |
 
-今回は、公開されているLEIを使ってNotaryの照会処理を試します。実際の組織を代理して公式環境に申請するものではありません。Nextを押すと、ローカルのNotaryがGLEIFへ照会してVCを発行します。
+表7：Legal Person画面に入力する値
 
-### 7.4 DIDと鍵を設定し、署名する
+今回は架空の組織と、実際には発行されていないテスト専用番号（ゼロ20桁）を使います。Notaryは外部GLEIFではなく、同梱したLEI照会モックへ問い合わせます。モックからの応答を使ってNotaryが署名付きVCを発行すると、次の画面に進みます。
 
-ラボ内のTerms & Conditions試験チェックを入れて進みます。IdentityのDID・Verification Method・Credential IDは、入力済みの値を使います。
+#### 7.2.2 同意情報・DID・鍵の設定
 
-Private keyでは **Load generated LAB key (test only)** を押してください。このラボのために生成した鍵が読み込まれます。自分の実運用の秘密鍵は使いません。
+**Terms & Conditions**では、ラボ内の試験用チェックを入れて**Next**を押します。
 
-Sign画面でSignを押すと、組織情報とTerms & Conditionsに関するVCが署名されます。Nextを押すと、Notaryが発行したVCと合わせて3つのVCが表示されます。
+**Identity**ではDID・Verification Method・Credential IDの入力済みの値を使い、**Next**を押してください。
 
-### 7.5 Loireで検証し、結果を取得する
+**Private key**では、**Load generated LAB key (test only)**を押してラボ用の鍵を読み込み、**Next**を押します。実運用の秘密鍵は使いません。
 
-Compliance Checkで **Submit to a GXDCH for compliance checking** を押します。今回の資材では、提出先をローカルのLoireに固定しています。
+#### 7.2.3 参加者の署名
 
-成功すると、**LOCAL LAB: Loire**のCompliance Credentialが表示されます。
+**Sign**画面で**Sign**を押すと、組織情報と同意のVCがブラウザー内で署名されます。
 
-![ローカルLoireからCompliance Credentialを取得した画面](images/wizard-success.png)
+署名の成功を確認して**Next**を押し、Notaryが発行した登録番号VCと合わせて3種類のVCが表示されていれば、提出の準備は完了です。
 
-図3：検証時の成功画面。participantの署名付きVPに対して、complianceが署名した結果を取得できました。
+### 7.3 提出と結果の確認
 
-**Download all credentials**を押すと、4つのVCをまとめたZIPを取得できます。組織情報とT&Cはparticipant、登録番号はnotary、検証結果はcomplianceが発行者になっています。
+本工程では、用意したVCをローカルのCompliance Serviceへ提出し、検証結果を確認します。
 
-検証時には、ZIP内の4つのJWTについて、署名と発行者を別途確認しました。手元でもZIPを `evidence/wizard-download/` に展開して次のコマンドを実行できます。
+**Compliance Check**で3種類のVCが選択されていることを確認し、**Submit to a GXDCH for compliance checking**を押してください。
 
-```sh
-.venv/bin/python verify-download.py
-```
+検証に合格すると、図4のように **LOCAL LAB: Loire** のCompliance Credentialが表示されます。
 
-今回の返却結果には、`gx:engineVersion: 2.16.0`、`gx:rulesVersion: CD4.0.0`、`gx:labelLevel: SC`が含まれていました。これらは今回動かしたラボの出力であり、公式GXDCHによる認証を意味しません。
+![ローカルLoireからCompliance Credentialを取得した画面](https://raw.githubusercontent.com/takuma-8trees/gaia-x-loire-hands-on/main/docs/images/wizard-success.png)
 
-正常系に加えて、APIによる試験では署名を改ざんした場合、legalAddressを欠落させた場合、信頼していないCAの鍵を使った場合が、それぞれ400で拒否されることも確かめました。
+図4：Compliance Credentialを取得した画面
 
-### 7.6 終了する
+続いて、**Download all credentials**を押し、4種類のVCをまとめたZIPを保存します。画面の**View**表示と合わせて、表8の内容を確認してください。
 
-```sh
+| VC | 今回の発行者 | 確認する内容 |
+| --- | --- | --- |
+| LegalPerson | participant | 入力した法人名・所在地 |
+| Issuer（T&C） | participant | 利用条件への同意 |
+| LegalRegistrationNumber | notary | 確認された登録番号 |
+| Compliance | compliance | 検証対象となったVCと検証結果 |
+
+表8：取得したVCで確認する内容
+
+最初の2つは参加者自身の表明、登録番号はNotaryが確認した情報、最後の1つはComplianceによる検証結果です。入力した情報が含まれ、これらの発行者と結果を確認できれば、ハンズオンは完了です。
+
+### 7.4 環境の停止
+
+確認が終わったら、Composeファイルのあるディレクトリで次のコマンドを実行します。
+
+```bash
 docker compose -f compose.json stop
 ```
 
-再開するときは `docker compose -f compose.json start` を実行します。
+このコマンドではコンテナや生成した鍵・設定は残ります。再開するときは、次のコマンドを実行してください。
 
-## 8. おわりに
+```bash
+docker compose -f compose.json start
+```
 
-今回は、Wizardを使って組織情報を入力し、NotaryのVC取得、参加者の署名、Loireの検証までを手元で動かしました。画面に結果が出るだけでなく、誰がどの情報に署名しているのかを、取得したCredentialでも確かめられました。
+初期化で生成する試験用証明書の有効期間は30日です。長期間空けて再実行する場合は、[README](https://github.com/takuma-8trees/gaia-x-loire-hands-on/tree/main)の前提を確認し、別ディレクトリに資材を取得して初期化してください。
 
-ハンズオンでは試験用の信頼設定を使っています。また、登録番号のGLEIF照会とdevelopmentのスキーマ取得には外部依存が残ります。公式環境で使う証明書や信頼リストの運用とは分けて考える必要があります。
+## 8. まとめ、今後の執筆予定
 
-まずは今回の構成で、参加者の情報が署名・検証される流れを体験できればと思います。続く回では、今回外したDanube側のコンポーネントや、データスペースの仕組みと組み合わせる部分も扱っていく予定です。
+今回は、データスペースにおける信頼の判断を支える仕組みとしてGXDCHを取り上げ、情報の提出・署名・検証・結果取得の一連の作業を体験しました。
+
+参加者が表明する情報、Notaryが確認する情報、Complianceが検証した結果を分けて見ることで、GXDCHが何を確認してくれるのかを理解できます。この記事が、データスペースを実際の業務に役立てるための一歩になれば幸いです。
+
+続編では、Danube側のコンポーネントを含む構成を扱う予定です。今後も、データスペースやその周辺技術について、実際に動かした知見を紹介していきたいと思います。

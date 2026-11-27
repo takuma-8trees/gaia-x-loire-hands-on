@@ -80,7 +80,7 @@ services={
       'USE_OFFLINE_DOCUMENT_LOADER':'true','dburl':'bolt://memgraph:7687'},
    'volumes':['./private/root.crt:/lab/root.crt:ro'],'depends_on':['registry','memgraph','gateway']},
  'notary':{'image':'registry.gitlab.com/gaia-x/lab/compliance/gaia-x-notary-registrationnumber:v2.11.0',
-   'environment':{**env('notary'), 'LEI_CODE_VALIDATION_API':'https://api.gleif.org/api/v1/lei-records/',
+   'environment':{**env('notary'), 'LEI_CODE_VALIDATION_API':'http://lei-mock:8080/api/v1/lei-records/',
      'VAT_ID_VALIDATION_API':'http://ec.europa.eu/taxation_customs/vies/services/checkVatService',
      'EORI_VALIDATION_API':'https://ec.europa.eu/taxation_customs/dds2/eos/validation/services/validation',
      'OPEN_CORPORATES_VALIDATION_API':'https://api.opencorporates.com/v0.4/companies/search',
@@ -98,7 +98,14 @@ for service, digest in zip(services.values(), digests):
     # Both lists are gateway, memgraph, registry, compliance, notary, wizard.
     assert service['image'].rsplit(':',1)[0] == digest.split('@')[0]
     service['image'] = digest
-(ROOT/'compose.json').write_text(json.dumps({'name':os.environ.get('GAIA_LAB_PROJECT','gaiax-loire-hands-on'),'services':services,'volumes':{'wizard-node-modules':{}}},indent=2))
+services['lei-mock'] = {'image':services['wizard']['image'],
+    'command':['node','/app/server.cjs'],
+    'volumes':['./lei-mock/server.cjs:/app/server.cjs:ro'],
+    'networks':['lei-fixture'], 'read_only':True, 'cap_drop':['ALL'],
+    'security_opt':['no-new-privileges:true']}
+services['notary']['networks'] = ['default', 'lei-fixture']
+services['notary']['depends_on'] = ['lei-mock']
+(ROOT/'compose.json').write_text(json.dumps({'name':os.environ.get('GAIA_LAB_PROJECT','gaiax-loire-hands-on'),'services':services,'volumes':{'wizard-node-modules':{}},'networks':{'default':{},'lei-fixture':{'internal':True}}},indent=2))
 (ROOT/'compose.json').chmod(0o600)
 (ROOT/'Caddyfile').write_text('''{
  auto_https off
