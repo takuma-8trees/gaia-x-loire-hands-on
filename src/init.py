@@ -101,24 +101,14 @@ for service, digest in zip(services.values(), digests):
     service['image'] = digest
 services['lei-mock'] = {'image':services['wizard']['image'],
     'command':['node','/app/server.cjs'],
-<<<<<<< HEAD:src/init.py
     'volumes':['../src/lei-mock/server.cjs:/app/server.cjs:ro'],
-=======
-    'volumes':['./lei-mock/server.cjs:/app/server.cjs:ro'],
->>>>>>> origin/main:init.py
     'networks':['lei-fixture'], 'read_only':True, 'cap_drop':['ALL'],
     'security_opt':['no-new-privileges:true']}
 services['notary']['networks'] = ['default', 'lei-fixture']
 services['notary']['depends_on'] = ['lei-mock']
-<<<<<<< HEAD:src/init.py
 (RUN/'compose.json').write_text(json.dumps({'name':os.environ.get('GAIA_LAB_PROJECT','gaiax-loire-hands-on'),'services':services,'volumes':{'wizard-node-modules':{}},'networks':{'default':{},'lei-fixture':{'internal':True}}},indent=2))
 (RUN/'compose.json').chmod(0o600)
 (RUN/'Caddyfile').write_text('''{
-=======
-(ROOT/'compose.json').write_text(json.dumps({'name':os.environ.get('GAIA_LAB_PROJECT','gaiax-loire-hands-on'),'services':services,'volumes':{'wizard-node-modules':{}},'networks':{'default':{},'lei-fixture':{'internal':True}}},indent=2))
-(ROOT/'compose.json').chmod(0o600)
-(ROOT/'Caddyfile').write_text('''{
->>>>>>> origin/main:init.py
  auto_https off
 }
 https://gx.localhost {
