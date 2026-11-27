@@ -94,7 +94,7 @@ services={
        'NODE_EXTRA_CA_CERTS':'/lab/root.crt','STORAGE_PROVIDER':'disk','DISK_STORAGE_PATH':'/tmp/wizard-storage',
        'NEXT_TELEMETRY_DISABLED':'1','PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD':'1','HUSKY':'0'},
     'command':['sh','-c','npm ci --no-audit --no-fund > /tmp/npm-install.log 2>&1 && npm run dev -- --hostname 0.0.0.0']}}
-digests = [json.loads(line)[0] for line in (ROOT/'docs/image-digests.jsonl').read_text().splitlines() if line]
+digests = [json.loads(line)[0] for line in (ROOT/'src/config/image-digests.jsonl').read_text().splitlines() if line]
 for service, digest in zip(services.values(), digests):
     # Both lists are gateway, memgraph, registry, compliance, notary, wizard.
     assert service['image'].rsplit(':',1)[0] == digest.split('@')[0]
