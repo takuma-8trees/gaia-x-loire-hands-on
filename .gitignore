@@ -1,14 +1,11 @@
-# Generated identities and configuration (compose contains private keys)
-/private/
-/public/
-/registry/
-/compose.json
-/Caddyfile
-/wizard/
-/.upstream/
+# The entire runtime is generated; only its placeholder is tracked.
+/run/*
+!/run/.gitkeep
+# Pinned, externally fetched source and locally patched Wizard are generated.
+/src/upstream/
+/src/wizard/
+/src/.prepared-commit
 /.venv/
-/evidence/
-/.prepared-commit
 **/__pycache__/
 *.pyc
 .env
@@ -19,4 +16,6 @@
 *.pfx
 *.zip
 *.tar
-
+.agents/*
+.aws/*
+.codex/*
