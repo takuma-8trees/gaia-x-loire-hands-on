@@ -62,10 +62,17 @@ def main():
     assert vcs[1]['credentialSubject']['schema:leiCode']=='00000000000000000000'
     assert vcs[1]['evidence']['gx:evidenceURL'].startswith('http://lei-mock:8080/')
     a,b,c=token.split('.')
+<<<<<<< HEAD:src/probe.py
     x509.load_pem_x509_certificate((RUN/'private/notary.crt').read_bytes()).public_key().verify(
         base64.urlsafe_b64decode(c+'==='),(a+'.'+b).encode(),
         padding.PSS(mgf=padding.MGF1(hashes.SHA256()),salt_length=32),hashes.SHA256())
     (RUN/'evidence/notary-decoded.json').write_text(json.dumps(vcs[1],indent=2))
+=======
+    x509.load_pem_x509_certificate((ROOT/'private/notary.crt').read_bytes()).public_key().verify(
+        base64.urlsafe_b64decode(c+'==='),(a+'.'+b).encode(),
+        padding.PSS(mgf=padding.MGF1(hashes.SHA256()),salt_length=32),hashes.SHA256())
+    (ROOT/'evidence/notary-decoded.json').write_text(json.dumps(vcs[1],indent=2))
+>>>>>>> origin/main:probe.py
     endpoint='/compliance/api/credential-offers/standard-compliance?'+urlencode({'vcid':'https://gx.localhost/participant/compliance.json'})
     signed=vp(vcs,notary_jwt=token)
     status,result=request(endpoint,signed,'application/vp+jwt','valid')
@@ -94,7 +101,11 @@ def main():
         code,body=request(endpoint,token2,'application/vp+jwt',name)
         result_rows.append({'case':name,'status':code,'body':body})
         if code!=400: return 1
+<<<<<<< HEAD:src/probe.py
     (RUN/'evidence/results.json').write_text(json.dumps(result_rows,indent=2))
+=======
+    (ROOT/'evidence/results.json').write_text(json.dumps(result_rows,indent=2))
+>>>>>>> origin/main:probe.py
     return 0
 
 if __name__=='__main__': sys.exit(main())
