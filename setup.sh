@@ -10,6 +10,6 @@ else
   python3 -m venv .venv
   .venv/bin/python -m pip install cryptography==41.0.7
 fi
-.venv/bin/python setup.py
-docker compose -f compose.json config --quiet
-printf '\nReady: docker compose -f compose.json up -d\n'
+.venv/bin/python src/setup.py
+docker compose -f run/compose.json config --quiet
+printf '\nReady: docker compose -f run/compose.json up -d\n'

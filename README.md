@@ -1,15 +1,45 @@
 # Gaia-X LoireをWizardで触るハンズオン
 
-公式Wizardをローカル向けに調整し、登録番号VCの取得 → ブラウザ署名 → Loire検証 → Compliance Credentialの取得を体験するラボです。公式GXDCHによる認証を取得する環境ではありません。
+> **検証状況（2026-11-27）**：LEI照会モックへの切り替えは実装済みで、モック単体テストは成功しています。WSLの応答不良により、切り替え後のNotary・Compliance・Wizardの通し検証は未完了です。既存の成功画面と2026-11-13の検証結果は切り替え前のものです。この変更のリリースタグは未発行です。
+
+公式Wizardをローカル向けに調整し、登録番号VCの取得 → ブラウザ署名 → Loire検証 → Compliance Credentialの取得を体験するラボです。公式GXDCHによる認証を取得する環境ではありません。登録番号照会だけをGLEIF互換のローカルモックに置き換え、NotaryのVC発行・署名とComplianceの検証は公式実装で行います。
 
 ![Wizardでの取得結果](docs/images/wizard-success.png)
+
+
+## ディレクトリ構成
+
+```text
+gaia-x-loire-hands-on/
+├── setup.sh                 # 初期化の入口（ルートで実行）
+├── README.md
+├── docs/                    # 記事案・検証記録・画像・イメージdigest
+├── src/                     # ハンズオンを構成するソースコード
+│   ├── setup.py             # 公式ソース取得と初期化
+│   ├── init.py              # ローカルPKI・Compose生成
+│   ├── prepare-wizard.py    # Wizardのローカル向け変更
+│   ├── probe.py             # API動作確認
+│   ├── verify-download.py   # ダウンロードしたVCの署名確認
+│   ├── lei-mock/            # LEIコード照会用テストサーバーとテスト
+│   ├── upstream/            # setupが取得する公式ソース（自動生成）
+│   └── wizard/              # setupが展開・調整するWizard（自動生成）
+└── run/                     # 実行環境・証明書・VC（自動生成）
+    ├── compose.json        # 鍵を含むためGit管理しない
+    ├── Caddyfile
+    ├── private/             # 秘密鍵・証明書
+    ├── public/              # DID文書
+    ├── registry/            # ローカル信頼設定
+    └── evidence/            # API検証・ダウンロードしたVC
+```
+
+`src/upstream/`、`src/wizard/`、`run/` の生成物はGit管理しません。Dockerfileは使用せず、Wizard・LEIモックは固定したNodeイメージ上で、Compliance・Notary・Registry等は公式等の固定イメージ上で起動します。
 
 ## 前提
 
 - Linux、またはWindowsのWSL。実測はUbuntu 24.04 / ARM64 / Docker 28.4.0。
 - Docker EngineとCompose v2、Git、Python 3.12、curl。
 - Pythonのcryptography。Ubuntuでは `sudo apt-get install python3-cryptography`。未導入ならpython3-venvを用意するとsetupが専用venvに41.0.7を導入します。
-- GitLab・コンテナレジストリ・npm・GLEIF・w3idへ接続できること。
+- GitLab・コンテナレジストリ・npm・w3idへ接続できること。
 - localhostの18443、18444番ポートが空いていること。
 
 Windowsでは以下のコマンドをWSLターミナルで実行してください。検証中はターミナルを開いておきます。AMD64での一連の実行は未確認です。
@@ -22,13 +52,13 @@ cd gaia-x-loire-hands-on
 sh setup.sh
 ```
 
-setupが固定コミットの公式ソースを取得し、Wizardのローカル向け調整、試験用鍵・証明書・DID、Registry設定、compose.jsonを生成します。ソースを手で編集する必要はありません。生成鍵は再実行でも保持します（有効期間30日）。
+setupが固定コミットの公式ソースを取得し、Wizardのローカル向け調整、試験用鍵・証明書・DID、Registry設定、run/compose.jsonを生成します。ソースを手で編集する必要はありません。生成鍵は再実行でも保持します（有効期間30日）。
 
 ## 2. 起動
 
 ```sh
-docker compose -f compose.json up -d
-docker compose -f compose.json logs -f --tail 20 wizard
+docker compose -f run/compose.json up -d
+docker compose -f run/compose.json logs -f --tail 20 wizard
 ```
 
 初回はnpm依存の導入と画面のコンパイルが走ります。`ready - started server`が出たら、ブラウザで [Wizard](http://localhost:18444/) を開いてください。`Ctrl+C`はログ追従だけを終了します。
@@ -40,13 +70,13 @@ docker compose -f compose.json logs -f --tail 20 wizard
 
    | 項目 | 入力値 |
    |---|---|
-   | Legal name | `OVH (local integration test)` |
+   | Legal name | `Example Lab Organization (fictional)` |
    | 登録番号種別 | `leiCode` |
-   | 登録番号 | `9695007586GCAKPYJ703` |
+   | 登録番号 | `00000000000000000000` |
    | LRN VC ID | `https://gx.localhost/participant/lrn-ui.json` |
    | Headquarter / Legal address | 両方 `FR — France` |
 
-   公開LEIを使うラボ試験です。OVHの代理として公式環境へ申請するものではありません。Notaryが外部GLEIFに照会してVCを発行します。
+   架空組織とテスト専用番号（ゼロ20桁）を使います。この番号は実際に発行されたLEIではありません。NotaryはローカルのLEI照会モックに問い合わせ、実際に署名付きVCを発行します。
 3. **Terms & Conditions**で、ラボ内の試験チェックを入れてNext。画面上部にLOCAL LAB表示があることを確認してください。
 4. **Identity**はDID・Verification Method・VC IDの初期値を使いNext。
 5. **Private key**で `Load generated LAB key (test only)` → Next。自分の実運用鍵を入力する必要はありません。
@@ -58,10 +88,10 @@ Identityに入力するURLはVCの識別子です。今回の手動指定URLへV
 
 ## 4. 結果を確かめる
 
-ZIPをこのリポジトリの `evidence/wizard-download/` に展開して実行します。
+ZIPをこのリポジトリの `run/evidence/wizard-download/` に展開して実行します。
 
 ```sh
-.venv/bin/python verify-download.py
+.venv/bin/python src/verify-download.py
 ```
 
 4つすべてに `PS256 verified` と出れば、今回生成した公開鍵に対応する署名と発行者の一致を確認できています。Compliance Credentialの型とIDも確認します。これは公式の適合認証を追加で行うツールではありません。
@@ -76,19 +106,19 @@ ZIPをこのリポジトリの `evidence/wizard-download/` に展開して実行
 任意のAPI確認（画面操作の代替テスト）:
 
 ```sh
-.venv/bin/python probe.py --notary
+.venv/bin/python src/probe.py --notary
 ```
 
-正常201、署名改ざん400、legalAddress欠落400、未信頼CA400が期待値です。結果はevidence/に保存します。
+正常201、署名改ざん400、legalAddress欠落400、未信頼CA400が期待値です。結果はrun/evidence/に保存します。
 
 ## 5. 停止・再開
 
 ```sh
-docker compose -f compose.json stop
-docker compose -f compose.json start
+docker compose -f run/compose.json stop
+docker compose -f run/compose.json start
 ```
 
-コンテナを削除する場合は `docker compose -f compose.json down`。鍵と取得ソースはディレクトリに残ります。他のプロジェクトをまとめて削除する操作は不要です。
+コンテナを削除する場合は `docker compose -f run/compose.json down`。鍵と取得ソースはディレクトリに残ります。他のプロジェクトをまとめて削除する操作は不要です。
 
 ## 構成と版
 
@@ -97,7 +127,7 @@ flowchart LR
   B[ブラウザ: Wizard入力・参加者署名] --> G[Caddy]
   G --> W[Wizard]
   W --> N[Notary]
-  N --> E[外部GLEIF]
+  N --> E[ローカルLEI照会モック]
   G --> C[Loire Compliance]
   C --> R[Registry]
   C --> M[Memgraph]
@@ -106,7 +136,7 @@ flowchart LR
   R --> T[ラボ用信頼リスト]
 ```
 
-6コンテナです。Pythonは初期化とテストにだけ使用します。Meta-RegistryとDispatcherは含めません。ブラウザはlocalhostのHTTP、内部DID解決等は生成CAを信頼したTLSで通信します。公開ポートはloopback限定です。
+7コンテナです。追加のlei-mockは固定済みNodeイメージで実行します。Pythonは初期化とテストにだけ使用します。Meta-RegistryとDispatcherは含めません。ブラウザはlocalhostのHTTP、内部DID解決等は生成CAを信頼したTLSで通信します。公開ポートはloopback限定です。
 
 | 対象 | 固定版 |
 |---|---|
@@ -129,11 +159,11 @@ flowchart LR
 
 ## 外部依存とトラブル対応
 
-- NotaryのLEI照会はGLEIFへ接続します。外部APIの障害・制限時は発行できません。
+- NotaryのLEI照会先はローカルのlei-mockです。モックは外部へ通信できない内部ネットワーク上で、指定のテスト番号だけに200、その他の番号に404を返します。GLEIFへのフォールバックはありません。VAT ID・EORI等はこのラボの対象外です。
 - ontology/SHACLはw3idのdevelopment参照が残ります。完全オフラインでも、全依存が不変の構成でもありません。イメージ固定だけで将来の同一結果を保証するものではありません。
 - RegistryのIPFS接続エラーはこの静的ラボ設定では発生します。信頼リストが読めるかはprobeで確かめてください。
 - 起動直後の502は、まずWizardのreadyを待ってから再度開いてください。UIは502をrate limitと表示する場合があります。
-- ソース変更がWSL共有フォルダ越しに検出されない場合: `docker compose -f compose.json restart wizard`。
+- ソース変更がWSL共有フォルダ越しに検出されない場合: `docker compose -f run/compose.json restart wizard`。
 - ポート競合時はsetup前に `export GAIA_HTTP_PORT=18544 GAIA_HTTPS_PORT=18543 GAIA_LAB_PROJECT=gaiax-loire-other` を設定。probeにも同じ環境変数を引き継ぎ、UIは指定したHTTPポートで開きます。
 
 ## 出典・検証記録
